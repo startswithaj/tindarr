@@ -39,6 +39,9 @@
     <div class="brand">Tin<span>darr</span></div>
     <div class="searchbar">{pill}</div>
   </header>
+  <!-- in-flow spacer the height of the fixed header, so content starts clear
+       of it while still sliding under it on scroll -->
+  <div class="chrome-gap"></div>
 
   {#if S.resume && !inSession}
     <div class="banner">

@@ -34,7 +34,14 @@
 }
 
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;height:100%}
+html,body{margin:0;padding:0}
+:root{
+  /* fixed-overlay clearances: content in normal flow pads past these so
+     nothing comes to rest underneath the translucent chrome */
+  /* mirrors .bar: max(16px, inset+10px) top pad + ~30px content + 12px + 1px border */
+  --header-h: max(59px, calc(env(safe-area-inset-top, 0px) + 53px));
+  --navbar-clear: calc(92px + max(0px, env(safe-area-inset-bottom, 0px) - 12px));
+}
 body{
   font-family:var(--font);
   background:
@@ -42,34 +49,35 @@ body{
     #080d16;
   color:var(--text);
   -webkit-font-smoothing:antialiased;
-  /* stop rubber-banding from exposing the chrome edge behind the tab bar */
-  overscroll-behavior-y:none;
 }
-#app{height:100%;}
-/* Phone widths: the shell spans the full width, and on iOS 26 the floating
-   chrome overlays the canvas below the layout viewport. Paint that canvas the
-   same color as the shell so the app visually extends to the physical bottom
-   (through the translucent pill) instead of terminating in a darker band. */
+
+/* ---------- document column (layout only — the document itself scrolls) ---------- */
+.screen{
+  width:100%;margin:0 auto;max-width:520px;
+  background:var(--bg);
+  /* paint the column to the physical bottom on short pages; the document
+     still owns scrolling */
+  min-height:100vh;min-height:100svh;
+}
+@media (min-width:560px){
+  .screen{border-left:1px solid var(--line);border-right:1px solid var(--line)}
+}
 @media (max-width:560px){
   body{background:var(--bg)}
 }
 
-/* ---------- app shell ---------- */
-.screen{
-  width:100%;height:100vh;height:100dvh;margin:0 auto;max-width:520px;
-  background:var(--bg);display:flex;flex-direction:column;position:relative;
-  overflow:hidden;
-}
-@media (min-width:560px){
-  .screen{height:100vh;height:100dvh;border-left:1px solid var(--line);border-right:1px solid var(--line)}
-}
-
-/* ---------- top bar ---------- */
+/* ---------- top bar: fixed translucent overlay, content slides under ---------- */
 .bar{
-  flex:0 0 auto;padding:calc(env(safe-area-inset-top) + 16px) 18px 12px;
+  position:fixed;top:0;left:0;right:0;z-index:15;
+  margin:0 auto;max-width:520px;
+  padding:max(16px, calc(env(safe-area-inset-top, 0px) + 10px)) 18px 12px;
   display:flex;align-items:center;gap:10px;
   border-bottom:1px solid var(--line);
-  background:rgba(13,20,32,.9);backdrop-filter:blur(8px);
+  background:rgba(13,20,32,.82);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .bar{background:rgba(13,20,32,.97)}
 }
 .mark{
   width:30px;height:30px;flex:0 0 auto;display:block;
@@ -90,14 +98,13 @@ body{
   overflow:hidden;text-overflow:ellipsis;
 }
 
-/* ---------- panes ---------- */
+/* ---------- panes: plain flow content, padded past the fixed overlays ---------- */
 .pane{
-  flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
-  /* bottom reserve = floating navbar height (~66px) + its offset + breathing
-     room, so nothing scrolls to a stop underneath the pill */
-  padding:18px 18px calc(92px + max(0px, env(safe-area-inset-bottom, 0px) - 12px));
+  padding:18px 18px var(--navbar-clear);
 }
-.pane::-webkit-scrollbar{width:0}
+/* in-flow spacer matching the fixed header, so flow content (banners, panes)
+   starts clear of it while still sliding under it on scroll */
+.chrome-gap{height:var(--header-h)}
 
 .section-head{display:flex;align-items:center;gap:6px;margin:0 0 12px}
 .section-head h2{font-size:18px;font-weight:800;letter-spacing:-.02em;margin:0}
@@ -301,7 +308,7 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
 /* ---------- share sheet with QR ---------- */
 .codeacts{display:flex;gap:8px;justify-content:center;margin-top:12px}
 .codeacts .copybtn{margin:0}
-.sheetwrap{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:22px}
+.sheetwrap{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:22px}
 .sheetscrim{position:absolute;inset:0;background:rgba(6,9,16,.78);backdrop-filter:blur(4px);animation:fadein .18s ease both;border:none;cursor:default}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 .sharepanel{
@@ -513,7 +520,9 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
   50%{transform:rotateY(540deg)}
   100%{transform:rotateY(1080deg)}
 }
-.confetti{position:absolute;inset:-30px -24px 0;pointer-events:none;overflow:hidden}
+/* -18px sides: reaches the pane's edge padding exactly — any wider would
+   overflow the now-unclipped document horizontally */
+.confetti{position:absolute;inset:-30px -18px 0;pointer-events:none;overflow:hidden}
 .confetti i{position:absolute;width:8px;height:13px;border-radius:2px;animation:fall 2.6s linear infinite}
 @keyframes fall{
   0%{transform:translateY(-50px) rotate(0);opacity:0}
@@ -539,14 +548,15 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
 
 /* ---------- bottom tab bar ---------- */
 .navbar{
-  /* Floating pill, sibling to iOS 26's own capsule chrome. Absolutely
-     positioned inside .screen so it overlays content; .pane reserves the
-     space underneath. max(), not calc()+, for the bottom offset: with
+  /* Floating pill, sibling to iOS 26's own capsule chrome. Fixed over the
+     normally-flowing document; .pane's bottom padding keeps content
+     reachable above it. max(), not calc()+, for the bottom offset: with
      Safari's toolbar visible the safe-area inset is already absorbed by the
      chrome, so adding it double-counts and strands the bar high above the
      toolbar. The inset only needs to win when the chrome is collapsed or the
      app runs standalone. */
-  position:absolute;left:14px;right:14px;z-index:15;
+  position:fixed;left:0;right:0;z-index:15;
+  width:calc(100% - 28px);max-width:492px;margin:0 auto;
   bottom:12px; /* plain fallback: unsupported max() voids the declaration */
   bottom:max(12px, env(safe-area-inset-bottom, 0px));
   display:flex;gap:2px;padding:6px;
@@ -595,7 +605,7 @@ body.kb-open .navbar{display:none}
 }
 .banner button.quiet{background:rgba(255,255,255,.08);color:var(--muted);border:1px solid var(--line-2)}
 .toast{
-  position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:30;
+  position:fixed;left:50%;bottom:calc(var(--navbar-clear) + 12px);transform:translateX(-50%);z-index:30;
   padding:10px 18px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap;
   background:var(--bg-2);border:1px solid var(--line-2);color:var(--text);
   box-shadow:0 16px 40px -14px rgba(0,0,0,.9);animation:fadein .18s ease both;
