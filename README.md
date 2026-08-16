@@ -1,3 +1,5 @@
+![Tindarr](.github/social-card.png)
+
 # Tindarr
 
 Swipe. Match. Watch.
