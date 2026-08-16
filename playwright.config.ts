@@ -16,6 +16,27 @@ const SLOW_RELAY_PORT = Number(process.env.SLOW_RELAY_PORT ?? 5195)
 const SLOW_PORT = Number(process.env.SLOW_PORT ?? 5194)
 const SLOW_DELAY_MS = Number(process.env.SLOW_DELAY_MS ?? 9000)
 
+/**
+ * Chromium-only WebRTC flags. Without the first, Chromium hides local IPs
+ * behind mDNS hostnames the test host can't resolve: SDP is exchanged fine,
+ * then ICE never completes. The second lets peers pair over 127.0.0.1, which
+ * keeps the suite working when a VPN owns the default route.
+ *
+ * These live on the Chromium projects rather than the shared `use` block
+ * because launch options set there reach every browser the runner starts —
+ * including a WebKit one — and WebKit on Linux refuses to start at all with
+ * Chromium switches ("Cannot parse arguments: Unknown option ..."). macOS
+ * WebKit quietly tolerates them, so this only ever failed in CI.
+ */
+const chromiumWebRtcFlags = {
+  launchOptions: {
+    args: [
+      '--disable-features=WebRtcHideLocalIpsWithMdns',
+      '--allow-loopback-in-peer-connection',
+    ],
+  },
+}
+
 export default defineConfig({
   testDir: './tests/e2e',
   // Real Trystero over public relays: give handshakes room to breathe.
@@ -31,18 +52,6 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
-    // Without the first flag Chromium hides local IPs behind mDNS hostnames
-    // that the test host can't resolve: SDP is exchanged fine, then ICE never
-    // completes. The second flag lets peers pair over 127.0.0.1, which keeps
-    // the suite working when a VPN owns the default route — otherwise every
-    // candidate is gathered on the tunnel, the two contexts can't reach each
-    // other, and joins hang exactly as if the relay were down.
-    launchOptions: {
-      args: [
-        '--disable-features=WebRtcHideLocalIpsWithMdns',
-        '--allow-loopback-in-peer-connection',
-      ],
-    },
     viewport: { width: 390, height: 844 }, // mobile-first
     permissions: [],
     trace: 'retain-on-failure',
@@ -52,28 +61,28 @@ export default defineConfig({
       // The default suite: mock Jellyfin, local relay, runs anywhere.
       name: 'chromium',
       testIgnore: [/cross-engine\.spec\.ts/, /lan\.spec\.ts/, /public-relay\.spec\.ts/],
-      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } },
+      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, ...chromiumWebRtcFlags },
     },
     {
       // Cross-engine pairing: host Chromium + guest WebKit (mirrors the iPhone
       // guest). The WebKit half is launched inside the test itself.
       name: 'cross-engine',
       testMatch: /cross-engine\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } },
+      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, ...chromiumWebRtcFlags },
     },
     {
       // Live Jellyfin from .env. Local only — never in CI, and self-skipping
       // when the server isn't reachable.
       name: 'lan',
       testMatch: /lan\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } },
+      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, ...chromiumWebRtcFlags },
     },
     {
       // Trystero's real public relays. One test, run at most once per full
       // run: these relays rate-limit this IP.
       name: 'public',
       testMatch: /public-relay\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } },
+      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, ...chromiumWebRtcFlags },
     },
   ],
   webServer: [

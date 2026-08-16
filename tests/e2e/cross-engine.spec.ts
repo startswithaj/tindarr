@@ -24,7 +24,13 @@ test('a WebKit guest pairs with a Chromium host and plays through to matches', a
   const host = await newPeer(browser, baseURL!, 'Hosty', { items: movieFixtures(4) })
   const code = await hostOpenRoom(host.page)
 
-  const wk = await webkit.launch()
+  // args: [] is load-bearing. A browser launched from inside the runner
+  // inherits the project's launchOptions, and this project's host half is
+  // Chromium, so without the override WebKit is handed Chromium switches.
+  // Linux WebKit then refuses to start ("Cannot parse arguments: Unknown
+  // option --disable-features=..."); macOS WebKit ignores them, so this only
+  // ever showed up in CI.
+  const wk = await webkit.launch({ args: [] })
   try {
     const ctx = await wk.newContext({ viewport: { width: 390, height: 844 } })
     await ctx.addInitScript(() => localStorage.setItem('flickflix:name', 'Safari'))
