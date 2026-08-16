@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Tindarr">
+      <defs>
+        <linearGradient id="h-g1" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#6366f1"></stop><stop offset="1" stop-color="#a5b4fc"></stop></linearGradient>
+        <linearGradient id="h-g2" x1="0" y1="0.1" x2="1" y2="1"><stop offset="0" stop-color="#c084fc"></stop><stop offset="1" stop-color="#7c3aed"></stop></linearGradient>
+        <mask id="h-knock">
+          <rect x="0" y="0" width="512" height="512" fill="#fff"></rect>
+          <path d="M240 186 L240 238 L285 212 Z" fill="#000" stroke="#000" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"></path>
+        </mask>
+      </defs>
+      <g style="mix-blend-mode:screen" mask="url(#h-knock)">
+        <path d="M256 460 C256 460 40 330 40 186 C40 108 100 58 162 58 C210 58 242 88 256 118 C270 88 302 58 350 58 C412 58 472 108 472 186 C472 330 256 460 256 460 Z" transform="translate(37.7 94.6) scale(0.6)" fill="url(#h-g1)" fill-opacity="0.8"></path>
+        <path d="M256 460 C256 460 40 330 40 186 C40 108 100 58 162 58 C210 58 242 88 256 118 C270 88 302 58 350 58 C412 58 472 108 472 186 C472 330 256 460 256 460 Z" transform="translate(167.1 94.6) scale(0.6)" fill="url(#h-g2)" fill-opacity="0.8"></path>
+      </g>
+    </svg>

@@ -1,0 +1,47 @@
+# Unit tests + the mock-Jellyfin e2e suite. Everything here is hermetic: the
+# Jellyfin API is route-intercepted and signaling runs on the local relay in
+# tests/relay-server.mjs, so no LAN, no credentials and no public relays.
+#
+# Deliberately NOT run here:
+#   - the `lan` project    (needs the real Jellyfin server + .env)
+#   - the `public` project (hits Trystero's public relays, which rate-limit)
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      # Chromium hosts every pair; WebKit is the guest in the cross-engine test.
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: e2e (mock Jellyfin, local relay)
+        run: npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
