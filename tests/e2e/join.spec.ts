@@ -5,10 +5,11 @@ import {
   newPeer,
   hostOpenRoom,
   guestJoin,
+  deadCode,
   waitForChoosing,
   openSwipeTab,
   openRoomTab,
-  openResultsTab,
+  swipeOne,
   expectPlayer,
   swipeAll,
   movieFixtures,
@@ -22,36 +23,41 @@ import {
 // reason.
 const RELAY_WS = new RegExp(`^${RELAY_URL.replace('http://', 'ws://')}/?$`)
 
-test('E7 a late joiner during round one is let in, and matches then need their yes too', async ({
+test('E7 a late joiner mid-swipe is let in, and matches then need their yes too', async ({
   browser,
   baseURL,
 }) => {
-  const host = await newPeer(browser, baseURL!, 'Hosty', { items: movieFixtures(3) })
+  const host = await newPeer(browser, baseURL!, 'Hosty', { items: movieFixtures(4) })
   const code = await hostOpenRoom(host.page)
 
-  // host alone says yes to everything: all three are (provisionally) matches
+  // the host is still going: two answered, two to go. (The host must not be
+  // finished — everyone being done now auto-advances the session, which locks
+  // the room and would turn the latecomer away for the right reason but the
+  // wrong test.)
   await openSwipeTab(host.page)
-  await swipeAll(host.page, () => true)
-  await expect(host.page.getByText('Preliminary matches')).toBeVisible({ timeout: 60_000 })
-  await expect(host.page.locator('.row .rt')).toHaveCount(3)
+  await swipeOne(host.page, true)
+  await swipeOne(host.page, true)
 
-  // someone else arrives before elimination has started
+  // someone else arrives while the swiping is still going on
   const late = await newPeer(browser, baseURL!, 'Lately', null)
   await guestJoin(late.page, code)
   await waitForChoosing(late.page) // lands in choosing, with the host's titles
   await expect(late.page.getByText(/Session in progress/)).toHaveCount(0)
+  await expect(late.page.locator('.progress .count')).toContainText('0 / 4')
   await openRoomTab(host.page)
   await expectPlayer(host.page, 'Lately')
 
-  // their yes is now required: the matches list empties until they agree
-  // (back on the results screen — the room tab has no match rows at all)
-  await openResultsTab(host.page)
-  await expect(host.page.locator('.row .rt')).toHaveCount(0, { timeout: 60_000 })
+  // host says yes to everything; the latecomer only wants the first two
+  await openSwipeTab(host.page)
+  await swipeAll(host.page, () => true)
+  await swipeAll(late.page, (t) => t === 'Test Movie 1' || t === 'Test Movie 2')
 
-  await openSwipeTab(late.page)
-  await swipeAll(late.page, (t) => t === 'Test Movie 2')
-  // only the title they also said yes to survives as a match
-  await expect(host.page.locator('.row .rt')).toHaveText(['Test Movie 2'], { timeout: 60_000 })
+  // a match needs the latecomer's yes too, so the two they passed on are gone
+  // — with exactly two left, the session goes to the face-off by itself
+  for (const page of [host.page, late.page]) {
+    await expect(page.getByRole('heading', { name: 'The face-off' })).toBeVisible({ timeout: 90_000 })
+    await expect(page.locator('.faceoff .foname')).toHaveText(['Test Movie 1', 'Test Movie 2'])
+  }
 })
 
 test('E7b once elimination starts the room locks and turns latecomers away', async ({
@@ -69,7 +75,7 @@ test('E7b once elimination starts the room locks and turns latecomers away', asy
   await expect(host.page.getByText('Preliminary matches')).toBeVisible({ timeout: 60_000 })
 
   // elimination begins — the room locks
-  await host.page.getByRole('button', { name: 'Start next round' }).click()
+  // elimination starts automatically a beat after everyone finishes
   await expect(host.page.getByRole('heading', { name: 'Keep 3' })).toBeVisible({ timeout: 60_000 })
 
   const late = await newPeer(browser, baseURL!, 'Toolate', null)
@@ -81,11 +87,10 @@ test('E7b once elimination starts the room locks and turns latecomers away', asy
   await expect(late.page.locator('.tile.top')).toHaveCount(0) // never got in
 })
 
-// The refusal is correct underneath, but the person is never told: the
-// "Session in progress" copy only renders on the home screen, and a bounced
-// late joiner is left sitting on the Room screen with an empty title list.
-// Reported to the app side; unskip once the message is shown where they are.
-test.fixme('a locked-out latecomer is told the session is in progress', async ({
+// The other half of E7b: the refusal has to be explained to the person, not
+// just enforced. This used to leave them on a dead Room screen with a spinner
+// (the copy only rendered on home); refused guests are now routed back there.
+test('a locked-out latecomer is told the session is in progress', async ({
   browser,
   baseURL,
 }) => {
@@ -98,7 +103,7 @@ test.fixme('a locked-out latecomer is told the session is in progress', async ({
   await openSwipeTab(host.page)
   await Promise.all([swipeAll(host.page, () => true), swipeAll(guest.page, () => true)])
   await expect(host.page.getByText('Preliminary matches')).toBeVisible({ timeout: 60_000 })
-  await host.page.getByRole('button', { name: 'Start next round' }).click()
+  // elimination starts automatically a beat after everyone finishes
   await expect(host.page.getByRole('heading', { name: 'Keep 3' })).toBeVisible({ timeout: 60_000 })
 
   const late = await newPeer(browser, baseURL!, 'Toolate', null)
@@ -141,9 +146,12 @@ test('a host whose relays are down is told players cannot join', async ({ browse
   const host = await pageWithDeadRelays(browser, baseURL!, 'Hosty', true)
 
   await hostOpenRoom(host.page)
-  await expect(
-    host.page.getByText(/Connection service unreachable — players can't join right now/),
-  ).toBeVisible({ timeout: 60_000 })
+  // the host is told their room is unreachable, not left wondering why nobody
+  // arrives; the room chip agrees with the banner
+  await expect(host.page.getByText(/Room unreachable — players can't join/)).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(host.page.locator('.status', { hasText: 'Unreachable' })).toBeVisible()
   await host.ctx.close()
 })
 
@@ -153,7 +161,7 @@ test('the three join failures are worded differently from each other', async ({
 }) => {
   // dead code: relays fine, nobody answers
   const dead = await newPeer(browser, baseURL!, 'Deadcode', null)
-  await guestJoin(dead.page, 'ZZZZ')
+  await guestJoin(dead.page, deadCode())
   await expect(dead.page.getByText(/That code isn't active/)).toBeVisible({ timeout: 90_000 })
   await expect(dead.page.getByText(/connection service/)).toHaveCount(0)
   await expect(dead.page.getByText(/Session in progress/)).toHaveCount(0)

@@ -34,7 +34,7 @@ test('E11 leaving with "Start new session" tells the other player, by name', asy
     swipeAll(guest.page, (t) => t === 'Test Movie 2'),
   ])
   await expect(host.page.getByText('Preliminary matches')).toBeVisible({ timeout: 60_000 })
-  await host.page.getByRole('button', { name: /No matches — end it/ }).click()
+  // the ending arrives on its own
   await expect(guest.page.getByText('Nobody agreed on anything')).toBeVisible({ timeout: 60_000 })
 
   // the guest leaves properly — this is the path that sends the goodbye

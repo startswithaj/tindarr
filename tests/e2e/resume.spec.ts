@@ -5,6 +5,7 @@ import {
   newPeer,
   hostOpenRoom,
   guestJoin,
+  deadCode,
   waitForChoosing,
   openRoomTab,
   openSwipeTab,
@@ -224,7 +225,7 @@ test('a failed join clears the attempt, so the resume banner comes back', async 
   await expect(page.getByText(/Resume session KEEP/)).toBeVisible()
 
   // join a room that doesn't exist; the attempt must not swallow the session
-  await page.locator('#joincode').fill('ZZZZ')
+  await page.locator('#joincode').fill(deadCode())
   await page.getByRole('button', { name: /^Join/ }).click()
   await expect(page.getByText(/isn't active/)).toBeVisible({ timeout: 90_000 })
   await expect(page.getByText(/Resume session KEEP/)).toBeVisible()

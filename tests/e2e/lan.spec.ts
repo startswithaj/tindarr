@@ -11,7 +11,7 @@ import {
   openRoomTab,
   openSwipeTab,
   expectPlayer,
-  swipeOne,
+  swipeAll,
 } from './helpers'
 
 loadEnv({ path: '/Users/jake/Dev/flickflix/.env', quiet: true })
@@ -81,11 +81,17 @@ test.describe('@lan live Jellyfin', () => {
     await openSwipeTab(guest.page)
     await expect(guest.page.locator('.tile.top img').first()).toBeVisible({ timeout: 90_000 })
 
-    // a real match on real metadata
+    // a real match on real metadata: both work through the whole list and
+    // agree on exactly one title, so the session ends on it outright
     await openSwipeTab(host.page)
-    await swipeOne(host.page, true)
-    await swipeOne(guest.page, true)
-    await expect(host.page.locator('.row .rt')).toHaveText([first], { timeout: 90_000 })
+    await Promise.all([
+      swipeAll(host.page, (t) => t === first),
+      swipeAll(guest.page, (t) => t === first),
+    ])
+    for (const page of [host.page, guest.page]) {
+      await expect(page.getByText("Tonight you're watching")).toBeVisible({ timeout: 120_000 })
+      await expect(page.locator('.winner-title')).toHaveText(first)
+    }
   })
 
   test('the saved library survives a reload and needs no password', async ({

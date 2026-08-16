@@ -288,6 +288,19 @@ function openRoom(code: string) {
         return
       }
       // guest hello
+      if (
+        S.role === 'host' &&
+        S.phase.locked &&
+        S.phase.stage !== 'lobby' &&
+        S.phase.stage !== 'swiping' &&
+        !hostLogs.has(msg.name)
+      ) {
+        // Locked room and a brand-new latecomer: refuse BEFORE any admission.
+        // Adding them to the roster (or broadcasting it) would half-admit them
+        // — they'd land in a dead lobby. Their resync request gets the formal
+        // "locked" refusal, which routes them home with the message.
+        return
+      }
       upsertPlayer(peerId, { name: msg.name })
       if (S.role === 'host') hostOnGuestHello(msg.name, peerId)
     },
@@ -792,6 +805,11 @@ async function requestResyncFromHost() {
         console.error('[tindarr] join rejected: session locked', { code: S.code })
         leaveQuietly()
         S.code = '' // join refused — we are not in this session (see above)
+        // the hello handshake may have already moved us to the lobby — go back
+        // to home, where the "Session in progress" message actually renders
+        S.players = {}
+        S.titles = []
+        S.screen = 'home'
       }
       return
     }

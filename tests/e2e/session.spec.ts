@@ -4,6 +4,7 @@ import {
   newPeer,
   hostOpenRoom,
   guestJoin,
+  deadCode,
   expectPlayer,
   openRoomTab,
   openSwipeTab,
@@ -74,7 +75,7 @@ test('E3 both swipe; guest sees no results until done, then matches appear', asy
 
 test('E8 wrong code shows an inline error', async ({ browser, baseURL }) => {
   const guest = await newPeer(browser, baseURL!, 'Lonely', null)
-  await guestJoin(guest.page, 'ZZZZ') // valid alphabet, no such room
+  await guestJoin(guest.page, deadCode()) // valid alphabet, no such room
   // stays on home, where the error lives
   await expect(guest.page.getByText(/isn't active/)).toBeVisible({ timeout: 90_000 })
 })

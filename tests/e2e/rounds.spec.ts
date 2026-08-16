@@ -44,7 +44,7 @@ test('E4 full elimination: quota-stopped re-swipe → grid → face-off → winn
   await expect(host.page.getByText('12 of 12')).toBeVisible()
 
   // ---- round 1: pool of 12 → re-swipe with a keep quota of 6
-  await host.page.getByRole('button', { name: 'Start next round' }).click()
+  // no button any more: the host advances on its own after a short beat
   for (const page of [host.page, guest.page]) {
     await expect(page.getByRole('heading', { name: 'Keep 6' })).toBeVisible({ timeout: 60_000 })
     // The label carries a real, advancing round number rather than a constant.
@@ -58,16 +58,23 @@ test('E4 full elimination: quota-stopped re-swipe → grid → face-off → winn
 
   // Spending the last yes ends the pass immediately: six yeses, and the
   // remaining six titles auto-pass rather than being swiped through.
-  for (const page of [host.page, guest.page]) {
+  const expectedKeeps = [
+    'Test Movie 1', 'Test Movie 2', 'Test Movie 3',
+    'Test Movie 4', 'Test Movie 5', 'Test Movie 6',
+  ]
+  const spendAllYeses = async (page: Page) => {
     const kept: string[] = []
     for (let i = 0; i < 6; i++) kept.push((await swipeOne(page, true))!)
-    expect(kept).toEqual([
-      'Test Movie 1', 'Test Movie 2', 'Test Movie 3',
-      'Test Movie 4', 'Test Movie 5', 'Test Movie 6',
-    ])
-    await expect(page.getByText('Locked in.')).toBeVisible({ timeout: 30_000 })
+    expect(kept).toEqual(expectedKeeps)
     await expect(page.locator('.tile.top')).toHaveCount(0) // pass over, nothing left to swipe
   }
+
+  await spendAllYeses(host.page)
+  // the host is done early and waits — the six unseen titles passed themselves
+  await expect(host.page.getByText('Locked in.')).toBeVisible({ timeout: 30_000 })
+  // (only asserted for the first player to finish: once the last one locks in,
+  // every keep is accounted for and the round advances immediately)
+  await spendAllYeses(guest.page)
 
   // ---- round 2: six survivors → tap-to-keep grid, quota 3, keeps reset
   for (const page of [host.page, guest.page]) {
@@ -126,7 +133,7 @@ test('E4b a pool of ten or fewer goes straight to the tap grid, and the quota is
   await waitForChoosing(guest.page)
 
   await bothSwipeYes(host.page, guest.page)
-  await host.page.getByRole('button', { name: 'Start next round' }).click()
+  // no button any more: the host advances on its own after a short beat
 
   // 8 ≤ 10, so no re-swipe: the grid, with a quota of 4
   await expect(host.page.getByRole('heading', { name: 'Keep 4' })).toBeVisible({ timeout: 60_000 })
@@ -162,7 +169,7 @@ test('E4c a single match skips the rounds and wins outright', async ({ browser, 
 
   await expect(host.page.getByText('Preliminary matches')).toBeVisible({ timeout: 60_000 })
   await expect(host.page.locator('.row .rt')).toHaveText(['Test Movie 2'])
-  await host.page.getByRole('button', { name: /Go to the face-off/ }).click()
+  // the face-off starts by itself once everyone is done
 
   for (const page of [host.page, guest.page]) {
     await expect(page.getByText("Tonight you're watching")).toBeVisible({ timeout: 60_000 })
@@ -181,7 +188,7 @@ test('E4e a tied face-off flips a coin, and both peers see the same winner', asy
   await waitForChoosing(guest.page)
 
   await bothSwipeYes(host.page, guest.page)
-  await host.page.getByRole('button', { name: /Go to the face-off/ }).click()
+  // the face-off starts by itself once everyone is done
   for (const page of [host.page, guest.page]) {
     await expect(page.getByRole('heading', { name: 'The face-off' })).toBeVisible({ timeout: 60_000 })
   }
@@ -221,7 +228,7 @@ test('E4d nobody agrees on anything → the no-match ending', async ({ browser, 
   ])
 
   await expect(host.page.getByText('Preliminary matches')).toBeVisible({ timeout: 60_000 })
-  await host.page.getByRole('button', { name: /No matches — end it/ }).click()
+  // nothing to click: the session ends itself when there is nothing to keep
   for (const page of [host.page, guest.page]) {
     await expect(page.getByText('Nobody agreed on anything')).toBeVisible({ timeout: 60_000 })
   }

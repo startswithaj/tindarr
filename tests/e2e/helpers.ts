@@ -12,10 +12,10 @@ import {
 
 export const RELAY_URL = `http://localhost:${process.env.RELAY_PORT ?? 5198}`
 
-/** Slow the test relay's delivery to mimic real public-relay latency. */
-export async function setRelayDelay(request: { get: (u: string) => Promise<unknown> }, ms: number) {
-  await request.get(`${RELAY_URL}/delay/${ms}`)
-}
+// NOTE: the relay's /delay endpoint is deliberately NOT wrapped here any more.
+// Mutating the shared relay's latency from inside a test forced the whole
+// suite to run serially; the slow-signaling regression uses its own pre-delayed
+// relay + server pair instead (SLOW_PORT in playwright.config.ts).
 
 export interface Peer {
   ctx: BrowserContext
@@ -70,6 +70,20 @@ export async function hostOpenRoom(
   // left on the Room tab, where the code, share and the player list live;
   // tests that need to swipe call openSwipeTab()
   return code
+}
+
+/**
+ * A syntactically valid code for a room that does not exist.
+ *
+ * Random per call, and that matters: tests run in parallel against one relay,
+ * and when two of them joined the same hard-coded dead code they discovered
+ * *each other* in it. The app then correctly reported "found the room, but the
+ * host isn't responding" instead of "that code isn't active", and both tests
+ * failed for a reason that could never happen to a real user.
+ */
+export function deadCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return Array.from({ length: 4 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('')
 }
 
 export async function guestJoin(page: Page, code: string) {
