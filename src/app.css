@@ -42,17 +42,26 @@ body{
     #080d16;
   color:var(--text);
   -webkit-font-smoothing:antialiased;
+  /* stop rubber-banding from exposing the chrome edge behind the tab bar */
+  overscroll-behavior-y:none;
 }
 #app{height:100%;}
+/* Phone widths: the shell spans the full width, and on iOS 26 the floating
+   chrome overlays the canvas below the layout viewport. Paint that canvas the
+   same color as the shell so the app visually extends to the physical bottom
+   (through the translucent pill) instead of terminating in a darker band. */
+@media (max-width:560px){
+  body{background:var(--bg)}
+}
 
 /* ---------- app shell ---------- */
 .screen{
-  width:100%;height:100dvh;margin:0 auto;max-width:520px;
+  width:100%;height:100vh;height:100dvh;margin:0 auto;max-width:520px;
   background:var(--bg);display:flex;flex-direction:column;position:relative;
   overflow:hidden;
 }
 @media (min-width:560px){
-  .screen{height:100dvh;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+  .screen{height:100vh;height:100dvh;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 }
 
 /* ---------- top bar ---------- */
@@ -82,7 +91,12 @@ body{
 }
 
 /* ---------- panes ---------- */
-.pane{flex:1;min-height:0;overflow-y:auto;padding:18px 18px 26px;-webkit-overflow-scrolling:touch}
+.pane{
+  flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  /* bottom reserve = floating navbar height (~66px) + its offset + breathing
+     room, so nothing scrolls to a stop underneath the pill */
+  padding:18px 18px calc(92px + max(0px, env(safe-area-inset-bottom, 0px) - 12px));
+}
 .pane::-webkit-scrollbar{width:0}
 
 .section-head{display:flex;align-items:center;gap:6px;margin:0 0 12px}
@@ -129,7 +143,9 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
 .field input{
   width:100%;padding:12px 14px;border-radius:10px;
   border:1px solid var(--line-2);background:rgba(255,255,255,.04);
-  color:var(--text);font-size:14px;font-family:var(--font);outline:none;
+  /* 16px minimum: iOS Safari auto-zooms the page when a focused input's
+     font-size is below 16px, and the zoom sticks after the keyboard closes */
+  color:var(--text);font-size:16px;font-family:var(--font);outline:none;
   transition:border-color .15s, box-shadow .15s;
 }
 .field input::placeholder{color:var(--muted-2)}
@@ -354,7 +370,7 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
 .count{font-size:11px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
 
 /* ---------- swipe titles ---------- */
-.titles{position:relative;height:min(430px, 56dvh);margin-bottom:16px}
+.titles{position:relative;height:min(430px, 56vh);height:min(430px, 56dvh);margin-bottom:16px}
 .tile{
   position:absolute;inset:0;border-radius:18px;overflow:hidden;
   background:var(--tile);border:1px solid var(--line-2);
@@ -523,17 +539,43 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
 
 /* ---------- bottom tab bar ---------- */
 .navbar{
-  flex:0 0 auto;display:flex;padding:9px 8px calc(env(safe-area-inset-bottom) + 12px);gap:2px;
-  border-top:1px solid var(--line);background:rgba(17,24,39,.96);backdrop-filter:blur(10px);
+  /* Floating pill, sibling to iOS 26's own capsule chrome. Absolutely
+     positioned inside .screen so it overlays content; .pane reserves the
+     space underneath. max(), not calc()+, for the bottom offset: with
+     Safari's toolbar visible the safe-area inset is already absorbed by the
+     chrome, so adding it double-counts and strands the bar high above the
+     toolbar. The inset only needs to win when the chrome is collapsed or the
+     app runs standalone. */
+  position:absolute;left:14px;right:14px;z-index:15;
+  bottom:12px; /* plain fallback: unsupported max() voids the declaration */
+  bottom:max(12px, env(safe-area-inset-bottom, 0px));
+  display:flex;gap:2px;padding:6px;
+  border:1px solid var(--line-2);border-radius:999px;
+  background:rgba(17,24,39,.82);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  box-shadow:0 18px 40px -18px rgba(0,0,0,.9);
+}
+/* engines without backdrop-filter (older Android WebViews): go near-opaque so
+   scrolled content doesn't muddy the pill */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .navbar{background:rgba(17,24,39,.97)}
 }
 .navitem{
   flex:1;cursor:pointer;border:none;background:transparent;color:var(--muted-2);
-  display:flex;flex-direction:column;align-items:center;gap:4px;
-  padding:8px 2px;border-radius:12px;font-family:var(--font);font-size:10px;font-weight:600;
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:7px 2px;border-radius:999px;font-family:var(--font);font-size:10px;font-weight:600;
 }
 .navitem.on{background:var(--grad);color:#fff}
 .navitem:disabled{opacity:.4;cursor:default}
 .navitem svg{display:block}
+/* Standalone (Add to Home Screen): no browser chrome, insets are stable, so
+   additive padding is correct there — the bar clears the home indicator. */
+@media (display-mode: standalone){
+  .navbar{bottom:calc(12px + env(safe-area-inset-bottom, 0px))}
+}
+/* iOS never resizes the layout viewport for the keyboard, so a bottom bar
+   would sit under (or float over) it — hide it while a text input is focused */
+body.kb-open .navbar{display:none}
 
 /* ---------- banners / toast ---------- */
 .banner{

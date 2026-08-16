@@ -110,7 +110,8 @@ let relayDownStreak = 0
 let lastPeerSeenAt = 0 // any signaling presence in the room (pre-hello)
 
 const RELAY_ERROR_MSG =
-  "Can't reach the connection service — check your internet and try again in a minute"
+  "Can't reach the connection service — check your internet and try again in a minute. " +
+  "Connections between players don't work well over VPNs — if you're using one, try turning it off."
 
 /**
  * Heartbeat while a room is open: probe relay-socket health every few
@@ -367,7 +368,7 @@ function openRoom(code: string) {
     onJoinError(details) {
       const st = relayStatus()
       S.joinError = RELAY_ERROR_MSG
-      S.joinErrorDetail = `Join errored at the relay (${[...st.open, ...st.closed].join(', ') || 'no relay sockets'})`
+      S.joinErrorDetail = `Join errored at the relay · ${st.detail || 'no relay sockets'}`
       S.connecting = false
       console.error('[tindarr] join error from relay layer', { details, relays: st })
     },
@@ -765,7 +766,7 @@ export function joinRoomWithCode(rawCode: string) {
       const sawPeer = lastPeerSeenAt > 0
       if (!st.healthy) {
         S.joinError = RELAY_ERROR_MSG
-        S.joinErrorDetail = `Relay unreachable (${[...st.open, ...st.closed].join(', ') || 'no relay sockets attempted'})`
+        S.joinErrorDetail = `Relay unreachable · ${st.detail || 'no relay sockets attempted'}`
       } else if (sawPeer) {
         S.joinError = "Found the room, but the host isn't responding — ask them to open Tindarr"
         S.joinErrorDetail = `Relay connected (${st.open.join(', ')}) · a peer was seen ${Math.round((Date.now() - lastPeerSeenAt) / 1000)}s ago · no host answer in ${secs}s`

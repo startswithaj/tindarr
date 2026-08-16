@@ -28,9 +28,42 @@ const relayUrls = (import.meta.env.VITE_TRYSTERO_RELAYS ?? '')
   .map((u: string) => u.trim())
   .filter(Boolean)
 
+// With no override, connect to more of the built-in public pool than the
+// library default: individual public Nostr relays fail or rate-limit often
+// enough that a small selection can leave zero working relays and every join
+// errors. `redundancy` is how many relays from the pool get a socket.
 const relayConfig = relayUrls.length
   ? { urls: relayUrls, redundancy: relayUrls.length }
-  : undefined
+  : { redundancy: 10 }
+
+// ---- per-relay failure reasons ----
+// Trystero has no structured error channel for relays: reasons only surface as
+// `console.warn("Trystero: relay failure from wss://X - <reason>")` (gated by
+// relayConfig.warnOnRelayFailure). Tap the warn channel to remember the last
+// reason per relay URL, so join-error diagnostics can say *why* each relay is
+// down instead of listing bare URLs. The warning still reaches the console.
+const relayFailures = new Map<string, string>() // url -> short reason
+
+/** Collapse raw relay chatter into a short, comparable category. */
+function classifyFailure(raw: string): string {
+  const r = raw.toLowerCase()
+  if (/rate.?limit|too much|too fast|slow down|throttl/.test(r)) return 'rate-limited'
+  if (/time.?out|timed out/.test(r)) return 'timed out'
+  if (/refus|reject|forbidden|blocked|restricted|auth/.test(r)) return 'refused'
+  if (/close|disconnect|unreachable|failed to connect|network/.test(r)) return 'unreachable'
+  // unknown chatter: keep a trimmed version of what the relay actually said
+  return raw.length > 48 ? `${raw.slice(0, 45)}…` : raw
+}
+
+const RELAY_WARN = /relay failure from (\S+) - (.*)/s
+const origWarn = console.warn.bind(console)
+console.warn = (...args: unknown[]) => {
+  if (typeof args[0] === 'string') {
+    const m = RELAY_WARN.exec(args[0])
+    if (m) relayFailures.set(m[1], classifyFailure(m[2]))
+  }
+  origWarn(...args)
+}
 
 /**
  * Signaling health: true while at least one relay websocket is open.
@@ -60,14 +93,32 @@ export function kickRelays(): void {
 }
 
 /** Per-relay socket detail for diagnostics: which URLs, which are open. */
-export function relayStatus(): { healthy: boolean; open: string[]; closed: string[] } {
+export function relayStatus(): {
+  healthy: boolean
+  open: string[]
+  closed: string[]
+  /** one line per relay with its state or last failure reason, e.g.
+   *  "relay.damus.io — rate-limited · schnorr.me — timed out" */
+  detail: string
+} {
   const sockets = getRelaySockets() as Record<string, WebSocket | undefined>
   const open: string[] = []
   const closed: string[] = []
+  const lines: string[] = []
+  const host = (url: string) => url.replace(/^wss?:\/\//, '')
   for (const [url, ws] of Object.entries(sockets)) {
-    ;(ws?.readyState === WebSocket.OPEN ? open : closed).push(url)
+    if (ws?.readyState === WebSocket.OPEN) {
+      open.push(url)
+      lines.push(`${host(url)} — open`)
+    } else {
+      closed.push(url)
+      const reason =
+        relayFailures.get(url) ??
+        (ws?.readyState === WebSocket.CONNECTING ? 'still connecting' : 'unreachable')
+      lines.push(`${host(url)} — ${reason}`)
+    }
   }
-  return { healthy: open.length > 0, open, closed }
+  return { healthy: open.length > 0, open, closed, detail: lines.join(' · ') }
 }
 
 interface SendOpts {
