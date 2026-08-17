@@ -58,7 +58,7 @@
     {#if canNativeShare}
       <button class="btn" style="margin-top:14px" onclick={nativeShare}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13" /><path d="M7 8l5-5 5 5" /><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>
-        Share the invite
+        Send the link
       </button>
     {/if}
     <button class="btn ghost" style="margin-top:{canNativeShare ? '8px' : '14px'}" onclick={onclose}>Done</button>

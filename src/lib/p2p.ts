@@ -1,7 +1,13 @@
 // Trystero room wrapper + typed message protocol (docs/trystero-notes.md).
 // Action ids are ≤ 12 chars and registered identically on every peer.
 
-import { joinRoom, selfId, getRelaySockets, resumeRelayReconnection } from 'trystero'
+import {
+  joinRoom,
+  selfId,
+  getRelaySockets,
+  resumeRelayReconnection,
+  defaultRelayUrls,
+} from 'trystero'
 import { roomIdFor } from './game'
 import type {
   ListMsg,
@@ -28,13 +34,73 @@ const relayUrls = (import.meta.env.VITE_TRYSTERO_RELAYS ?? '')
   .map((u: string) => u.trim())
   .filter(Boolean)
 
+// ---- container runtime config (same-origin /tindarr-config.json) ----
+// The Docker image bundles its own Nostr-subset relay behind nginx at /relay
+// and emits this config at container start. On GitHub Pages / dev the fetch
+// 404s (or times out) and everything below is a no-op — behavior is exactly
+// the VITE_TRYSTERO_RELAYS override or the public pool.
+interface RuntimeConfig {
+  /** "local" (container relay only, fully private) or "local+public" */
+  relay?: string
+}
+
+async function fetchRuntimeConfig(): Promise<RuntimeConfig | null> {
+  try {
+    const res = await fetch('./tindarr-config.json', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1500),
+    })
+    if (!res.ok) return null
+    const cfg = (await res.json()) as RuntimeConfig
+    return typeof cfg?.relay === 'string' ? cfg : null
+  } catch {
+    return null // 404 body, network error, timeout, non-browser env — all fine
+  }
+}
+
+// Top-level await: a same-origin 404 resolves in single-digit milliseconds on
+// Pages/dev, so app startup isn't meaningfully delayed; the 1.5s timeout only
+// bounds pathological cases.
+const runtimeConfig = typeof fetch === 'function' ? await fetchRuntimeConfig() : null
+
+/** ws(s) url of the container's bundled relay, same origin as the page. */
+function localRelayUrl(): string {
+  const u = new URL('/relay', location.href)
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
+  return u.href
+}
+
+/** n distinct random picks — mirrors the pool sampling `redundancy` does. */
+function sample<T>(list: readonly T[], n: number): T[] {
+  const pool = [...list]
+  const out: T[] = []
+  while (pool.length && out.length < n) {
+    out.push(...pool.splice(Math.floor(Math.random() * pool.length), 1))
+  }
+  return out
+}
+
 // With no override, connect to more of the built-in public pool than the
 // library default: individual public Nostr relays fail or rate-limit often
 // enough that a small selection can leave zero working relays and every join
 // errors. `redundancy` is how many relays from the pool get a socket.
+//
+// Precedence: VITE_TRYSTERO_RELAYS (explicit build-time override, e2e) >
+// container runtime config > public pool. In "local+public" the local relay
+// is always included plus a 10-relay sample of the public pool (same
+// redundancy as the default public path); urls + matching redundancy so no
+// listed relay is dropped.
 const relayConfig = relayUrls.length
   ? { urls: relayUrls, redundancy: relayUrls.length }
-  : { redundancy: 10 }
+  : runtimeConfig?.relay
+    ? (() => {
+        const urls =
+          runtimeConfig.relay === 'local+public'
+            ? [localRelayUrl(), ...sample(defaultRelayUrls, 10)]
+            : [localRelayUrl()]
+        return { urls, redundancy: urls.length }
+      })()
+    : { redundancy: 10 }
 
 // ---- per-relay failure reasons ----
 // Trystero has no structured error channel for relays: reasons only surface as
