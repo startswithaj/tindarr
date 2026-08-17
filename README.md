@@ -43,6 +43,19 @@ HTTP from inside your own network, where the mixed-content rule doesn't apply:
 docker run -p 8080:80 registry.home.zxcv.com.au/tindarr:latest
 ```
 
+The container is fully self-contained: it bundles its own signaling relay,
+proxied at `/relay` on the same port. By default sessions signal **only**
+through that relay — fully private, no public relay traffic, and LAN sessions
+need no internet at all.
+
+Set `USE_PUBLIC_RELAY=true` to also announce rooms on the public Nostr relay
+pool, so guests using the public (GitHub Pages) app can join rooms hosted from
+your container:
+
+```sh
+docker run -p 8080:80 -e USE_PUBLIC_RELAY=true registry.home.zxcv.com.au/tindarr:latest
+```
+
 
 **GitHub Pages** — push to `main`; `.github/workflows/deploy.yml` builds and
 publishes `dist/`. Set the repo's Pages source to "GitHub Actions". The Vite
