@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { S, signIn, forgetLibrary, createRoom, joinRoomWithCode, setName, availableCounts } from '../lib/state.svelte'
-  import { isMixedContentBlocked, normalizeServerUrl } from '../lib/jellyfin'
+  import { S, signIn, listLibraryUsers, signInWithApiKey, forgetLibrary, createRoom, joinRoomWithCode, setName, availableCounts } from '../lib/state.svelte'
+  import { isMixedContentBlocked, normalizeServerUrl, type JellyfinUser } from '../lib/jellyfin'
   import { randomAnimalName } from '../lib/game'
-  import type { ListSize, MediaKind, TvMode } from '../lib/types'
+  import type { AuthMode, ListSize, MediaKind, TvMode } from '../lib/types'
   import Deco from '../components/Deco.svelte'
+  import Avatar from '../components/Avatar.svelte'
 
-  type Step = 'home' | 'signin' | 'kind' | 'https'
+  type Step = 'home' | 'signin' | 'pickuser' | 'kind' | 'https'
   let step = $state<Step>('home')
   let backFrom = $state<Step>('signin') // where the https explainer returns to
 
@@ -20,9 +21,17 @@
   let server = $state(S.library?.serverUrl ?? '')
   let username = $state(S.library?.username ?? '')
   let password = $state('')
+  let apiKey = $state('')
+  let authMode = $state<AuthMode>(S.library?.authMode ?? 'password')
+  // API key only: whose watched list to read
+  let users = $state<JellyfinUser[]>([])
   let signinError = $state('')
   let signinBusy = $state(false)
   const mixedContent = $derived(server.trim() !== '' && isMixedContentBlocked(normalizeServerUrl(server)))
+  // A link to the API key management page in jellyfin
+  const apiKeysUrl = $derived(
+    server.trim() === '' ? '' : `${normalizeServerUrl(server)}/web/#/dashboard/keys`,
+  )
 
   // kind + titles size
   let kind = $state<MediaKind>('Movies')
@@ -79,21 +88,37 @@
       step = 'https'
       return
     }
-    if (!password) {
+    if (authMode === 'password' && !password) {
       // an empty password would just bounce off the server as "rejected"
       signinError = 'Enter your password'
       return
     }
+    if (authMode === 'apikey' && !apiKey.trim()) {
+      signinError = 'Enter your API key'
+      return
+    }
     signinBusy = true
     try {
-      await signIn(server, username, password)
-      step = 'kind'
-      void loadCounts()
+      if (authMode === 'apikey') {
+        // the key is server-wide, so picking a user is its own step
+        users = await listLibraryUsers(server, apiKey)
+        step = 'pickuser'
+      } else {
+        await signIn(server, username, password)
+        step = 'kind'
+        void loadCounts()
+      }
     } catch (e) {
       signinError = e instanceof Error ? e.message : 'Could not reach that server.'
     } finally {
       signinBusy = false
     }
+  }
+
+  function pickUser(user: JellyfinUser) {
+    signInWithApiKey(server, apiKey, user)
+    step = 'kind'
+    void loadCounts()
   }
 
   async function doCreate() {
@@ -109,7 +134,10 @@
       // Saved token rejected by the server: send them back to sign in again
       // rather than leaving a dead-end error on the create step.
       if (/\((401|403)\)/.test(msg)) {
-        signinError = 'Your saved sign-in has expired — enter your password again.'
+        signinError =
+          S.library?.authMode === 'apikey'
+            ? 'Your saved API key was rejected — enter it again.'
+            : 'Your saved sign-in has expired — enter your password again.'
         step = 'signin'
       } else {
         createError = msg
@@ -194,22 +222,58 @@
         </p>
       {/if}
     </div>
-    <div class="field">
-      <label for="usr">Username</label>
-      <input id="usr" type="text" placeholder="Jellyfin username" bind:value={username} />
-    </div>
-    <div class="field">
-      <label for="pwd">Password</label>
-      <input id="pwd" type="password" placeholder="Password" bind:value={password} onkeydown={(e) => e.key === 'Enter' && doSignIn()} />
-      {#if signinError}<p class="err">{signinError}</p>{/if}
+    <p class="seglabel">How are you signing in?</p>
+    <div class="seg" style="margin-bottom:14px">
+      <button class:on={authMode === 'password'} onclick={() => { authMode = 'password'; signinError = '' }}>Password</button>
+      <button class:on={authMode === 'apikey'} onclick={() => { authMode = 'apikey'; signinError = '' }}>API key</button>
     </div>
 
-    <button class="btn" onclick={doSignIn} disabled={signinBusy || !server || !username}>
-      {#if signinBusy}<span class="spin"></span> Connecting…{:else}Connect library{/if}
-    </button>
+    {#if authMode === 'apikey'}
+      <div class="field">
+        <label for="key">API key</label>
+        <input id="key" type="password" placeholder="API key" autocomplete="off" spellcheck="false" bind:value={apiKey} onkeydown={(e) => e.key === 'Enter' && doSignIn()} />
+        {#if signinError}<p class="err">{signinError}</p>{/if}
+        <p class="tiny" style="margin:6px 0 0;text-align:left">
+          {#if apiKeysUrl}<a href={apiKeysUrl} target="_blank" rel="noreferrer noopener">Generate an API Key</a>{:else}Generate an API key in Jellyfin under Dashboard › API keys{/if}.
+        </p>
+      </div>
+
+      <button class="btn" onclick={doSignIn} disabled={signinBusy || !server}>
+        {#if signinBusy}<span class="spin"></span> Connecting…{:else}Continue{/if}
+      </button>
+    {:else}
+      <div class="field">
+        <label for="usr">Username</label>
+        <input id="usr" type="text" placeholder="Jellyfin username" bind:value={username} />
+      </div>
+      <div class="field">
+        <label for="pwd">Password</label>
+        <input id="pwd" type="password" placeholder="Password" bind:value={password} onkeydown={(e) => e.key === 'Enter' && doSignIn()} />
+        {#if signinError}<p class="err">{signinError}</p>{/if}
+      </div>
+
+      <button class="btn" onclick={doSignIn} disabled={signinBusy || !server || !username}>
+        {#if signinBusy}<span class="spin"></span> Connecting…{:else}Connect library{/if}
+      </button>
+    {/if}
     <p class="tiny">Credentials are used in the browser only to connect directly to your Jellyfin instance. Peer communication over RTC is used to relay the list of titles.</p>
-  {:else if step === 'kind'}
+  {:else if step === 'pickuser'}
     <button class="backlink" onclick={() => (step = 'signin')}>‹ Back</button>
+    <p class="steptag">Step 1 of 2 · Your library</p>
+
+    <h2 style="font-size:22px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px">Whose library?</h2>
+    <p class="lede">Pick the user whose watched titles the room should follow.</p>
+
+    <div class="panel userpick" style="padding:6px 16px">
+      {#each users as user (user.id)}
+        <button onclick={() => pickUser(user)}>
+          <Avatar name={user.name} />
+          <span class="pname">{user.name}</span>
+        </button>
+      {/each}
+    </div>
+  {:else if step === 'kind'}
+    <button class="backlink" onclick={() => (step = authMode === 'apikey' && users.length > 0 ? 'pickuser' : 'signin')}>‹ Back</button>
     <p class="steptag">Step 2 of 2 · What are we watching?</p>
 
     <h2 style="font-size:22px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px">Movies or TV?</h2>

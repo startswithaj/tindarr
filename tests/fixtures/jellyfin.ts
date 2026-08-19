@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 export const MOCK_SERVER = 'https://mock-jellyfin.test'
 export const MOCK_USER = 'tester'
 export const MOCK_PASSWORD = 'hunter2'
+export const MOCK_API_KEY = 'mock-api-key'
 
 export interface FixtureItem {
   Id: string
@@ -93,6 +94,10 @@ export interface MockOptions {
   newShows?: FixtureItem[]
   /** 401 the login instead of accepting it */
   rejectLogin?: boolean
+  /** who /Users reports, for the API-key path (default: the one mock user) */
+  users?: { Id: string; Name: string }[]
+  /** 401 the /Users lookup, as a bad API key would */
+  rejectApiKey?: boolean
   /** serve posters (off by default: faster, and posters are not protocol-critical) */
   posters?: boolean
 }
@@ -113,6 +118,14 @@ export async function mockJellyfin(page: Page, opts: MockOptions = {}): Promise<
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ AccessToken: 'mock-token', User: { Id: 'mock-user-id' } }),
+      })
+    }
+    if (path === '/Users') {
+      if (opts.rejectApiKey) return route.fulfill({ status: 401, body: 'Unauthorized' })
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(opts.users ?? [{ Id: 'mock-user-id', Name: MOCK_USER }]),
       })
     }
     if (path === '/Items') {
