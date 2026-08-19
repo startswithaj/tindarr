@@ -245,6 +245,15 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
   font-family:var(--font);font-size:12px;font-weight:700;color:var(--muted);
 }
 .backlink:hover{color:var(--text)}
+.userpick{display:flex;flex-direction:column;margin-bottom:16px}
+.userpick button{
+  display:flex;align-items:center;gap:12px;width:100%;padding:11px 0;
+  background:none;border:none;cursor:pointer;text-align:left;color:var(--text);font-family:var(--font);
+}
+.userpick button + button{border-top:1px solid var(--line)}
+.userpick button:hover .pname{color:var(--purple)}
+.tiny a{color:var(--purple);font-weight:700;text-decoration:none}
+.tiny a:hover{text-decoration:underline}
 .steptag{
   display:inline-block;font-size:10px;font-weight:800;letter-spacing:.12em;
   text-transform:uppercase;color:var(--purple);margin:0 0 8px;

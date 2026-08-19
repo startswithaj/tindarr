@@ -669,6 +669,18 @@ export async function signIn(serverUrl: string, username: string, password: stri
   store.saveLibrary(lib)
 }
 
+/** API-key sign-in, part one: who this key could read for. */
+export async function listLibraryUsers(serverUrl: string, apiKey: string): Promise<jf.JellyfinUser[]> {
+  return jf.listUsers(serverUrl, apiKey)
+}
+
+/** Part two: the picked user's watched list becomes the library. */
+export function signInWithApiKey(serverUrl: string, apiKey: string, user: jf.JellyfinUser) {
+  const lib = jf.libraryFromApiKey(serverUrl, apiKey, user)
+  S.library = lib
+  store.saveLibrary(lib)
+}
+
 /** Unwatched movie / show counts for the pick-a-type step. */
 export async function availableCounts(): Promise<{ movies: number | null; tv: number | null }> {
   if (!S.library) return { movies: null, tv: null }

@@ -22,14 +22,14 @@
 | `npm run test:all` | everything, including `lan` and `public` |
 | `npx tsc --noEmit -p tsconfig.test.json` | type-checks the tests themselves |
 
-Last full run: **56 unit + 45 e2e passing, 0 failures, 0 skips** (mock 1.8 min; live Jellyfin 13s; public relay 6s).
+Last run: **59 unit + 43 mock e2e passing, 0 failures, 0 skips** (mock 2.0 min). The `lan` and `public` projects were not part of that run.
 
-**Unit (Vitest, jsdom)** — `tests/unit/`: code alphabet and validation, list building, match computation, keep quota and round mode, survivor intersection with the best-supported fallback, face-off majority/tie (`{winner, tie}`), storage round-trips with the 30-minute inactivity expiry and the legacy `deck` snapshot migration, and the Jellyfin client's URL/query building, ticks→minutes, NextUp client-side sort, availability counts and error paths. The mixed-content guard gets its own jsdom served over https, because `location.protocol` can't be patched.
+**Unit (Vitest, jsdom)** — `tests/unit/`: code alphabet and validation, list building, match computation, keep quota and round mode, survivor intersection with the best-supported fallback, face-off majority/tie (`{winner, tie}`), storage round-trips with the 30-minute inactivity expiry and the legacy `deck` snapshot migration, and the Jellyfin client's URL/query building, ticks→minutes, NextUp client-side sort, availability counts, the API-key user list and the library built from the picked user, and error paths. The mixed-content guard gets its own jsdom served over https, because `location.protocol` can't be patched.
 
 **e2e (Playwright)** — `tests/e2e/`, two real browser contexts, real WebRTC, mock Jellyfin by route interception:
 
 - E1-E3 join by code, `#join=` deep link, delta-gated matches · E4 elimination end to end: quota-stopped re-swipe, tap grid, face-off, coin-flip tie, winner + runners-up · E5/E6 guest and host refresh and resume · E7 late join and the locked room · E8-E10 dead code, empty library, rejected login, mixed content · E11 leave notification · E12 share QR.
-- Plus: no-start-gate landing rules, session expiry, failed joins restoring the resume banner, first-run explainer, password guard, token-only "Use saved", feature-detected native share, the TV "Which shows?" step, branding/manifest, and a house-style check that no card-dealer language appears.
+- Plus: no-start-gate landing rules, session expiry, failed joins restoring the resume banner, first-run explainer, password guard, API-key sign-in with the choose-a-user step, token-only "Use saved", feature-detected native share, the TV "Which shows?" step, branding/manifest, and a house-style check that no card-dealer language appears.
 - `cross-engine.spec.ts` pairs a Chromium host with a **WebKit** guest (the iPhone case).
 - `lan.spec.ts` is `@lan`: it reads credentials from `.env` via the environment, never writes them anywhere, self-skips when the server is unreachable, and still signals over the local relay.
 - `public-relay.spec.ts` is one test, deliberately — the public Nostr relays rate-limit this IP.

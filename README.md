@@ -15,8 +15,10 @@ title is left standing.
 
 - **Pure static SPA** — hosted on GitHub Pages, nothing to install, no backend. Can host yourself locally.
 - **Direct to Jellyfin** — the browser talks directly to your Jellyfin server's
-  API. Only the host signs in; guests receive title data and poster images over
-  the webrtc peer connection. Credentials never leave the host's device.
+  API. Only the host signs in, with a username and password or a server API key
+  (Dashboard › API keys, then pick which user's watched titles to follow);
+  guests receive title data and poster images over the webrtc peer connection.
+  Credentials never leave the host's device.
 - **Peer-to-peer rooms** — sessions connect over WebRTC (Trystero), joined with a 4-character room code or a QR code / link.
 - **The flow** — host opens a room → friends join, everyone is provided movie/show options and everyone swipes the list. Titles everyone said yes to go into elimination rounds (each player keeps at most half) → final face-off vote → winner revealed, runners-up listed for next time.
 

@@ -102,12 +102,17 @@ export interface ResyncRes {
   titles?: ListMsg
 }
 
+/** How the saved token was obtained: a name/password sign-in, or a server API key. */
+export type AuthMode = 'password' | 'apikey'
+
 export interface SavedLibrary {
   serverUrl: string
   username: string
   token: string
   userId: string
   deviceId: string
+  /** Absent on libraries saved before API keys existed — read those as 'password'. */
+  authMode?: AuthMode
 }
 
 export interface SessionSnapshot {

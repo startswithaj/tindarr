@@ -56,6 +56,53 @@ export async function authenticate(
     token: data.AccessToken as string,
     userId: data.User.Id as string,
     deviceId: dev,
+    authMode: 'password',
+  }
+}
+
+/** A Jellyfin account the API key can read on behalf of. */
+export interface JellyfinUser {
+  id: string
+  name: string
+}
+
+/**
+ * Everyone on the server, for the choose-a-user step of API-key sign-in.
+ * An API key belongs to the server rather than a person, so the watched list
+ * it should read has to be picked before anything can be fetched.
+ */
+export async function listUsers(serverUrl: string, apiKey: string): Promise<JellyfinUser[]> {
+  const base = normalizeServerUrl(serverUrl)
+  const res = await fetch(`${base}/Users`, {
+    headers: { Authorization: `MediaBrowser Token="${apiKey.trim()}"` },
+  })
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('That API key was rejected — check it was copied in full.')
+  }
+  if (!res.ok) {
+    throw new Error(`The server answered with ${res.status} — is that a Jellyfin URL?`)
+  }
+  const data = (await res.json()) as { Id?: string; Name?: string }[]
+  const users = (Array.isArray(data) ? data : [])
+    .filter((u) => u?.Id)
+    .map((u) => ({ id: u.Id as string, name: u.Name ?? '' }))
+  if (users.length === 0) throw new Error('That key works, but the server has no users on it.')
+  return users
+}
+
+/** The picked user plus the key that found them — the key itself is the token. */
+export function libraryFromApiKey(
+  serverUrl: string,
+  apiKey: string,
+  user: JellyfinUser,
+): SavedLibrary {
+  return {
+    serverUrl: normalizeServerUrl(serverUrl),
+    username: user.name,
+    token: apiKey.trim(),
+    userId: user.id,
+    deviceId: deviceId(),
+    authMode: 'apikey',
   }
 }
 

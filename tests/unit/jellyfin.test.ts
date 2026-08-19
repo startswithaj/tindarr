@@ -3,6 +3,8 @@ import {
   normalizeServerUrl,
   isMixedContentBlocked,
   authenticate,
+  listUsers,
+  libraryFromApiKey,
   fetchUnwatchedMovies,
   fetchNextUp,
   countAvailable,
@@ -88,6 +90,45 @@ describe('authenticate', () => {
     await expect(authenticate('jelly.example', 'a', 'bad')).rejects.toThrow(/sign-in was rejected/)
     mockFetch(() => json({}, 502))
     await expect(authenticate('jelly.example', 'a', 'p')).rejects.toThrow(/answered with 502/)
+  })
+})
+
+describe('API-key sign-in', () => {
+  it('lists the server\'s users with the key as the token', async () => {
+    const calls = mockFetch(() => json([{ Id: 'uid-9', Name: 'Tester' }, { Id: 'uid-2', Name: 'Other' }]))
+    const users = await listUsers(' jelly.example ', ' key-abc ')
+
+    expect(calls[0].url).toBe('https://jelly.example/Users')
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe(
+      'MediaBrowser Token="key-abc"',
+    )
+    expect(users).toEqual([
+      { id: 'uid-9', name: 'Tester' },
+      { id: 'uid-2', name: 'Other' },
+    ])
+  })
+
+  it('reports a rejected key, any other status, and a server with nobody on it', async () => {
+    mockFetch(() => json({}, 401))
+    await expect(listUsers('jelly.example', 'bad')).rejects.toThrow(/API key was rejected/)
+    mockFetch(() => json({}, 403))
+    await expect(listUsers('jelly.example', 'bad')).rejects.toThrow(/API key was rejected/)
+    mockFetch(() => json({}, 502))
+    await expect(listUsers('jelly.example', 'key')).rejects.toThrow(/answered with 502/)
+    mockFetch(() => json([]))
+    await expect(listUsers('jelly.example', 'key')).rejects.toThrow(/no users on it/)
+  })
+
+  it('builds the library from the picked user, keeping the key as the token', () => {
+    const got = libraryFromApiKey(' jelly.example/ ', ' key-abc ', { id: 'uid-9', name: 'Tester' })
+    expect(got).toMatchObject({
+      serverUrl: 'https://jelly.example',
+      username: 'Tester',
+      token: 'key-abc',
+      userId: 'uid-9',
+      authMode: 'apikey',
+    })
+    expect(got.deviceId).toBeTruthy()
   })
 })
 
