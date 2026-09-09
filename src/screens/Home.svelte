@@ -1,5 +1,6 @@
 <script lang="ts">
   import { S, signIn, forgetLibrary, createRoom, joinRoomWithCode, setName, availableCounts } from '../lib/state.svelte'
+  import { ConnectError } from '../lib/jellyfin'
   import { isMixedContentBlocked, normalizeServerUrl } from '../lib/jellyfin'
   import { randomAnimalName } from '../lib/game'
   import type { ListSize, MediaKind, TvMode } from '../lib/types'
@@ -21,6 +22,7 @@
   let username = $state(S.library?.username ?? '')
   let password = $state('')
   let signinError = $state('')
+  let signinErrorDetail = $state('') // browser wording + probe result, small mono line
   let signinBusy = $state(false)
   const mixedContent = $derived(server.trim() !== '' && isMixedContentBlocked(normalizeServerUrl(server)))
 
@@ -74,6 +76,7 @@
 
   async function doSignIn() {
     signinError = ''
+    signinErrorDetail = ''
     if (mixedContent) {
       backFrom = 'signin'
       step = 'https'
@@ -91,6 +94,7 @@
       void loadCounts()
     } catch (e) {
       signinError = e instanceof Error ? e.message : 'Could not reach that server.'
+      if (e instanceof ConnectError) signinErrorDetail = e.detail
     } finally {
       signinBusy = false
     }
@@ -202,6 +206,9 @@
       <label for="pwd">Password</label>
       <input id="pwd" type="password" placeholder="Password" bind:value={password} onkeydown={(e) => e.key === 'Enter' && doSignIn()} />
       {#if signinError}<p class="err">{signinError}</p>{/if}
+      {#if signinErrorDetail}
+        <p class="tiny" style="margin-top:4px;opacity:.75;font-family:var(--mono);font-size:10.5px">{signinErrorDetail}</p>
+      {/if}
     </div>
 
     <button class="btn" onclick={doSignIn} disabled={signinBusy || !server || !username}>

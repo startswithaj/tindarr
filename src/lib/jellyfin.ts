@@ -28,6 +28,51 @@ function deviceId(): string {
   return id
 }
 
+/**
+ * A sign-in that never got an HTTP answer. `message` is the plain-language
+ * explanation for the screen; `detail` is the browser's own wording (Safari's
+ * "Load failed", Chrome's "Failed to fetch") plus what the probe found, for
+ * the small diagnostic line underneath.
+ */
+export class ConnectError extends Error {
+  detail: string
+  constructor(message: string, detail: string) {
+    super(message)
+    this.name = 'ConnectError'
+    this.detail = detail
+  }
+}
+
+/**
+ * Work out why a fetch to the server threw, rather than returning a status.
+ * A `no-cors` probe of the public info endpoint resolves (opaquely) whenever
+ * the browser can complete DNS + TCP + TLS to the host, even if the server
+ * would refuse the actual request. So: probe succeeds → the server is there
+ * and the real request was blocked in the browser (CORS / reverse proxy);
+ * probe fails too → this device can't reach the host at all.
+ */
+async function explainConnectFailure(base: string, cause: unknown): Promise<ConnectError> {
+  const host = base.replace(/^https?:\/\//, '')
+  const raw = cause instanceof Error ? cause.message : String(cause)
+  let reachable = false
+  try {
+    await fetch(`${base}/System/Info/Public`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(6000) })
+    reachable = true
+  } catch {
+    reachable = false
+  }
+  if (reachable) {
+    return new ConnectError(
+      `${host} is reachable but blocked this browser's request — the server or its reverse proxy isn't allowing cross-origin (CORS) requests from this page.`,
+      `Browser said "${raw}" · reachability probe OK · likely CORS / proxy`,
+    )
+  }
+  return new ConnectError(
+    `Couldn't reach ${host} from this device — check the address resolves on this network (VPN, local DNS) and that the certificate is trusted here.`,
+    `Browser said "${raw}" · reachability probe failed · DNS, TLS or network`,
+  )
+}
+
 export async function authenticate(
   serverUrl: string,
   username: string,
@@ -35,14 +80,19 @@ export async function authenticate(
 ): Promise<SavedLibrary> {
   const base = normalizeServerUrl(serverUrl)
   const dev = deviceId()
-  const res = await fetch(`${base}/Users/AuthenticateByName`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Emby-Authorization': `MediaBrowser Client="${CLIENT}", Device="Browser", DeviceId="${dev}", Version="${VERSION}"`,
-    },
-    body: JSON.stringify({ Username: username, Pw: password }),
-  })
+  let res: Response
+  try {
+    res = await fetch(`${base}/Users/AuthenticateByName`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Emby-Authorization': `MediaBrowser Client="${CLIENT}", Device="Browser", DeviceId="${dev}", Version="${VERSION}"`,
+      },
+      body: JSON.stringify({ Username: username, Pw: password }),
+    })
+  } catch (e) {
+    throw await explainConnectFailure(base, e)
+  }
   if (res.status === 401 || res.status === 403) {
     throw new Error('That sign-in was rejected — check the username and password.')
   }

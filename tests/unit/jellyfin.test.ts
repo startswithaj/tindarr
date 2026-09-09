@@ -3,6 +3,7 @@ import {
   normalizeServerUrl,
   isMixedContentBlocked,
   authenticate,
+  ConnectError,
   fetchUnwatchedMovies,
   fetchNextUp,
   countAvailable,
@@ -88,6 +89,33 @@ describe('authenticate', () => {
     await expect(authenticate('jelly.example', 'a', 'bad')).rejects.toThrow(/sign-in was rejected/)
     mockFetch(() => json({}, 502))
     await expect(authenticate('jelly.example', 'a', 'p')).rejects.toThrow(/answered with 502/)
+  })
+
+  // A thrown fetch (no HTTP answer at all) used to surface the browser's own
+  // wording — "Load failed" on iOS Safari — which says nothing about the cause.
+  it('explains an unreachable server when the reachability probe fails too', async () => {
+    const calls = mockFetch(() => {
+      throw new TypeError('Load failed')
+    })
+    const err = await authenticate('jelly.home', 'a', 'p').catch((e) => e)
+    expect(err).toBeInstanceOf(ConnectError)
+    expect(err.message).toMatch(/Couldn't reach jelly.home from this device/)
+    expect(err.detail).toMatch(/Browser said "Load failed"/)
+    expect(err.detail).toMatch(/probe failed/)
+    expect(calls[1].url).toBe('https://jelly.home/System/Info/Public')
+    expect(calls[1].init?.mode).toBe('no-cors')
+  })
+
+  it('points at CORS / the proxy when the server is reachable but the request was blocked', async () => {
+    mockFetch((url) => {
+      if (url.endsWith('/System/Info/Public')) return new Response(null, { status: 200 })
+      throw new TypeError('Failed to fetch')
+    })
+    const err = await authenticate('jelly.example', 'a', 'p').catch((e) => e)
+    expect(err).toBeInstanceOf(ConnectError)
+    expect(err.message).toMatch(/reachable but blocked/)
+    expect(err.message).toMatch(/CORS/)
+    expect(err.detail).toMatch(/probe OK/)
   })
 })
 
