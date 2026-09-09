@@ -167,7 +167,7 @@ test('the native share button is feature-detected, not assumed', async ({ browse
   await hostOpenRoom(plain.page)
   await plain.page.getByRole('button', { name: 'Share' }).click()
   await expect(plain.page.locator('.sharepanel .qr svg')).toBeVisible()
-  await expect(plain.page.getByRole('button', { name: 'Share the invite' })).toHaveCount(0)
+  await expect(plain.page.getByRole('button', { name: 'Send the link' })).toHaveCount(0)
 
   // a device that has it gets the button, wired to the room's join link
   const ctx = await browser.newContext()
@@ -187,7 +187,7 @@ test('the native share button is feature-detected, not assumed', async ({ browse
   const code = await hostOpenRoom(page)
 
   await page.getByRole('button', { name: 'Share' }).click()
-  await page.getByRole('button', { name: 'Share the invite' }).click()
+  await page.getByRole('button', { name: 'Send the link' }).click()
   const shared = await page.evaluate(() => (window as unknown as { __shared: { url: string; text: string } }).__shared)
   expect(shared.url).toContain(`#join=${code}`)
   expect(shared.text).toContain(code)
