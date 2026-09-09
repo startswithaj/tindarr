@@ -34,6 +34,7 @@ export interface Player {
   total: number
   done: boolean
   connected: boolean
+  disconnectedAt?: number // set when the connection dropped; cleared on return
 }
 
 // stage machine inside the session (host-authoritative, broadcast via `phase`)

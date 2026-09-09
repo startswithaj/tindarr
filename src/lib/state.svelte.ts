@@ -145,7 +145,22 @@ function onWake() {
     broadcastRoster()
     room.sendPhase($state.snapshot(S.phase) as PhaseMsg)
   }
+  // A guest phone waking from lock: the data channel may have died silently
+  // while it slept and the host may have marked it gone. Re-announce and pull
+  // the current phase, replaying anything the host missed (swipes, keeps, vote).
+  if (S.role === 'guest' && room && hostPeerId) {
+    room.sendHello({ name: myName(), isHost: false }, hostPeerId)
+    void requestResyncFromHost()
+  }
 }
+
+/**
+ * How long the host keeps counting a dropped player as present. Locking a
+ * phone tears the WebRTC connection down for a few seconds; a player who is
+ * still gone after this is treated as having left, so the others aren't
+ * stuck waiting on them.
+ */
+export const DISCONNECT_GRACE_MS = 30_000
 
 function startRelayWatch() {
   if (relayTimer) return
@@ -219,7 +234,19 @@ function upsertPlayer(peerId: string, patch: Partial<Player> & { name: string })
     done: false,
     connected: true,
   }
-  S.players[peerId] = { ...defaults, ...existing, ...patch, peerId }
+  // Whatever the old seat said, a peer we are hearing from right now is
+  // connected — a phone waking from lock keeps its Trystero id, so `existing`
+  // is its own stale `connected: false` entry.
+  S.players[peerId] = { ...defaults, ...existing, ...patch, peerId, connected: true, disconnectedAt: undefined }
+}
+
+/** Any message from a peer proves it is alive: clear a stale disconnect. */
+function touchPlayer(peerId: string) {
+  const p = S.players[peerId]
+  if (p && !p.connected) {
+    p.connected = true
+    p.disconnectedAt = undefined
+  }
 }
 
 function rosterMsg() {
@@ -272,8 +299,15 @@ function openRoom(code: string) {
     },
     onPeerLeave(peerId) {
       const p = S.players[peerId]
-      if (p) p.connected = false
+      if (p) {
+        p.connected = false
+        p.disconnectedAt = Date.now()
+      }
       if (peerId === hostPeerId) S.waitingForHost = true
+      // A locked phone drops its connection for a few seconds and comes back.
+      // The host keeps waiting for that player through the grace period and
+      // only then rechecks whether everyone still here is done.
+      if (S.role === 'host') setTimeout(hostRecheckQuorum, DISCONNECT_GRACE_MS + 50)
     },
     onHello(msg, peerId) {
       if (msg.isHost) {
@@ -327,10 +361,12 @@ function openRoom(code: string) {
     },
     onSwipe(msg, peerId) {
       if (S.role !== 'host') return
+      touchPlayer(peerId)
       const name = S.players[peerId]?.name
       if (name) hostRecordSwipe(name, msg)
     },
     onProgress(msg, peerId) {
+      touchPlayer(peerId)
       const p = S.players[peerId]
       if (p) {
         p.swiped = msg.swiped
@@ -348,11 +384,13 @@ function openRoom(code: string) {
     },
     onKeep(msg, peerId) {
       if (S.role !== 'host') return
+      touchPlayer(peerId)
       const name = S.players[peerId]?.name
       if (name) hostRecordKeep(name, msg)
     },
     onVote(msg, peerId) {
       if (S.role !== 'host') return
+      touchPlayer(peerId)
       const name = S.players[peerId]?.name
       if (name) hostRecordVote(name, msg)
     },
@@ -363,6 +401,7 @@ function openRoom(code: string) {
     },
     onResyncRequest(req, peerId): ResyncRes {
       if (S.role !== 'host') return { ok: false, reason: 'unknown' }
+      touchPlayer(peerId)
       return hostAnswerResync(req, peerId)
     },
     onJoinError(details) {
@@ -463,9 +502,34 @@ function hostRecomputeMatches() {
   }
 }
 
+/** Players whose answer the host is still waiting on: connected, or dropped within the grace period. */
+function quorumPlayers(): Player[] {
+  const now = Date.now()
+  return Object.values(S.players).filter(
+    (p) => p.connected || (p.disconnectedAt !== undefined && now - p.disconnectedAt < DISCONNECT_GRACE_MS),
+  )
+}
+
+/**
+ * A session needs someone besides the host. Until a second player has joined
+ * there is nothing to match against, so the host waits on the swipe screen
+ * instead of running matches and elimination rounds against themselves.
+ */
+function hasCompany(): boolean {
+  return Object.keys(S.players).length >= 2
+}
+
 function allPlayersDone(): boolean {
-  const ps = Object.values(S.players).filter((p) => p.connected)
-  return ps.length > 0 && ps.every((p) => p.done)
+  const ps = quorumPlayers()
+  return hasCompany() && ps.length > 0 && ps.every((p) => p.done)
+}
+
+/** Re-evaluate every stage's "is everyone in?" check after a player drops for good. */
+function hostRecheckQuorum() {
+  if (S.role !== 'host') return
+  if (S.phase.stage === 'swiping' || S.phase.stage === 'matches') hostMaybeAutoAdvance()
+  else if (S.phase.stage === 'round') hostMaybeFinishRound()
+  else if (S.phase.stage === 'faceoff') hostMaybeFinishFaceoff()
 }
 
 /** How long the Preliminary-matches view stays up before the round auto-starts. */
@@ -506,7 +570,7 @@ function hostMaybeAutoAdvance() {
 
 /** Host override for stragglers: jump to matches without waiting for everyone. */
 export function hostForceMatches() {
-  if (S.role !== 'host' || S.phase.stage !== 'swiping') return
+  if (S.role !== 'host' || S.phase.stage !== 'swiping' || !hasCompany()) return
   S.phase.stage = 'matches'
   broadcastPhase()
   S.screen = 'results'
@@ -553,8 +617,13 @@ function hostRecordKeep(name: string, msg: KeepMsg) {
   if (msg.roundN !== S.phase.roundN) return
   keeps.set(name, msg)
   persist()
-  const activeNames = Object.values(S.players).filter((p) => p.connected).map((p) => p.name)
-  const allIn = activeNames.every((n) => keeps.get(n)?.done)
+  hostMaybeFinishRound()
+}
+
+function hostMaybeFinishRound() {
+  if (S.phase.stage !== 'round') return
+  const activeNames = quorumPlayers().map((p) => p.name)
+  const allIn = activeNames.length > 0 && activeNames.every((n) => keeps.get(n)?.done)
   if (allIn) hostFinishRound()
 }
 
@@ -584,8 +653,13 @@ function hostRecordVote(name: string, msg: VoteMsg) {
   if (S.phase.stage !== 'faceoff') return
   votes.set(name, msg.itemId)
   persist()
-  const activeNames = Object.values(S.players).filter((p) => p.connected).map((p) => p.name)
-  if (activeNames.every((n) => votes.has(n))) {
+  hostMaybeFinishFaceoff()
+}
+
+function hostMaybeFinishFaceoff() {
+  if (S.phase.stage !== 'faceoff') return
+  const activeNames = quorumPlayers().map((p) => p.name)
+  if (activeNames.length > 0 && activeNames.every((n) => votes.has(n))) {
     const { winner, tie } = game.computeFaceoffWinner(S.phase.pool, [...votes.values()])
     const loser = S.phase.pool.find((id) => id !== winner) ?? null
     if (tie) hostStartCoinflip(winner, loser)
@@ -827,6 +901,16 @@ async function requestResyncFromHost() {
     // replay any swipes the host missed from us
     for (const s of S.myLog) room.sendSwipe(s, hostPeerId)
     sendMyProgress()
+    // ...and the round keep / face-off vote too: those are sent once, and a
+    // send into a connection a locked phone had already lost is silently
+    // dropped. applyPhase above already cleared them if the stage moved on.
+    if (S.phase.stage === 'round' && S.myKeepsDone) {
+      room.sendKeep(
+        { roundN: S.phase.roundN, keptIds: $state.snapshot(S.myKeeps) as string[], done: true },
+        hostPeerId,
+      )
+    }
+    if (S.phase.stage === 'faceoff' && S.myVote) room.sendVote({ itemId: S.myVote }, hostPeerId)
     persist()
   } catch {
     S.connecting = false
@@ -906,7 +990,7 @@ export function castVote(itemId: string) {
   else if (hostPeerId) room?.sendVote({ itemId }, hostPeerId)
 }
 
-export { hostMaybeAutoAdvance }
+export { hostMaybeAutoAdvance, hasCompany }
 
 // ------------------------------------------------------------------
 // resume / leave

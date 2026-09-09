@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { S, swipeCurrent, myDecisions, iAmDone, hostForceMatches } from '../lib/state.svelte'
+  import { S, swipeCurrent, myDecisions, iAmDone, hostForceMatches, hasCompany } from '../lib/state.svelte'
   import TitleSwiper from '../components/TitleSwiper.svelte'
   import FormatIntro from '../components/FormatIntro.svelte'
   import { introSeen } from '../lib/storage'
@@ -14,6 +14,9 @@
   const everyoneDone = $derived(
     others.length > 0 && others.filter((p) => p.connected).every((p) => p.done),
   )
+  // Nobody else has joined yet: there is no one to match against, so the
+  // session holds here rather than running the rounds with a single player.
+  const alone = $derived(!hasCompany())
 
   // First visit to the choosing screen gets the format explainer.
   let showIntro = $state(!introSeen())
@@ -45,7 +48,7 @@
       <p class="eyebrow">Titles finished</p>
       <h2 style="font-size:24px;font-weight:800;letter-spacing:-.03em;margin:0 0 8px">That's all {S.titles.length} titles</h2>
       <p class="lede" style="margin-bottom:0">
-        {#if !everyoneDone}Results open the moment everyone else is done too.{:else}Everyone's done — check Results for the matches.{/if}
+        {#if alone}Nobody else has joined yet — share the code <b>{S.code}</b> and matching starts once they finish too.{:else if !everyoneDone}Results open the moment everyone else is done too.{:else}Everyone's done — check Results for the matches.{/if}
       </p>
     </div>
 
@@ -75,7 +78,7 @@
       {/each}
     </div>
 
-    {#if S.role === 'host'}
+    {#if S.role === 'host' && !alone}
       <button class="btn ghost" onclick={hostForceMatches}>
         Skip the stragglers — show matches
       </button>
