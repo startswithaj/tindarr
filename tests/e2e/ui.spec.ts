@@ -194,6 +194,23 @@ test('the native share button is feature-detected, not assumed', async ({ browse
   await ctx.close()
 })
 
+test('the top tile shows the description over the poster, and a tap opens the full text', async ({
+  browser,
+  baseURL,
+}) => {
+  const host = await newPeer(browser, baseURL!, 'Hosty', { items: movieFixtures(3) })
+  await hostOpenRoom(host.page)
+  await host.page.locator('.navitem', { hasText: 'Swipe' }).click()
+  const overview = host.page.locator('.tile.top .tile-overview')
+  await expect(overview).toHaveText(/Fixture overview for movie \d/)
+  await expect(overview).toHaveAttribute('aria-expanded', 'false')
+  await overview.click()
+  await expect(overview).toHaveAttribute('aria-expanded', 'true')
+  // a tap on the description is not a swipe: the same title is still on top
+  await expect(overview).toHaveText(/Fixture overview for movie \d/)
+  await host.ctx.close()
+})
+
 test('house style: the tagline is verbatim and no card-dealer language survives', async ({
   browser,
   baseURL,

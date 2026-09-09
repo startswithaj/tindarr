@@ -399,6 +399,13 @@ p.lede{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px}
 .facts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .fact{font-size:11px;font-weight:600;color:var(--muted);padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid var(--line)}
 .fact.star{color:#fbbf24;border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.12)}
+/* description over the poster: clamped, tap to open the full text */
+.tile-overview{
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  margin:10px 0 0;padding:0;border:0;background:none;width:100%;text-align:left;cursor:pointer;
+  font:inherit;font-size:12.5px;line-height:1.45;color:rgba(248,250,252,.82);
+}
+.tile-overview.open{display:block;-webkit-line-clamp:unset;max-height:min(220px,30vh);overflow:auto;overscroll-behavior:contain}
 
 .stamp{
   position:absolute;top:60px;z-index:5;font-size:26px;font-weight:800;letter-spacing:.04em;

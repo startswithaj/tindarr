@@ -20,6 +20,15 @@
   const top = $derived(items[0])
   const under = $derived(items.slice(1, 3))
 
+  // The description sits over the poster clamped to a few lines; a tap opens
+  // the full text. It closes again whenever a new title reaches the top.
+  let overviewOpen = $state(false)
+  let downOnOverview = false // the press started on the description
+  $effect(() => {
+    void top?.id
+    overviewOpen = false
+  })
+
   let dragging = $state(false)
   let dx = $state(0)
   let flying = $state<false | 'yes' | 'no'>(false)
@@ -55,6 +64,7 @@
     if (flying) return
     dragging = true
     startX = e.clientX
+    downOnOverview = !!(e.target as HTMLElement).closest('.tile-overview')
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
   function pointermove(e: PointerEvent) {
@@ -65,7 +75,13 @@
     if (!dragging) return
     dragging = false
     if (Math.abs(dx) > 92) decide(dx > 0)
-    else dx = 0
+    else {
+      // Pointer capture routes the click to the tile, not the description
+      // button underneath, so a no-move tap on it is handled here.
+      if (downOnOverview && Math.abs(dx) < 6) overviewOpen = !overviewOpen
+      dx = 0
+    }
+    downOnOverview = false
   }
 </script>
 
@@ -101,6 +117,15 @@
           {#if top.rating}<span class="fact star">★ {top.rating.toFixed(1)}</span>{/if}
           {#if top.genres[0]}<span class="fact">{top.genres[0]}</span>{/if}
         </div>
+        {#if top.overview}
+          <button
+            class="tile-overview"
+            class:open={overviewOpen}
+            aria-expanded={overviewOpen}
+            aria-label={overviewOpen ? 'Show less of the description' : 'Show the full description'}
+            onclick={(e) => e.detail === 0 && (overviewOpen = !overviewOpen)}
+          >{top.overview}</button>
+        {/if}
       </div>
     </article>
   {/if}
